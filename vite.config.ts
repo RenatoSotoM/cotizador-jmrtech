@@ -3,8 +3,15 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+const now = new Date()
+const pad = (n: number) => String(n).padStart(2, '0')
+const APP_BUILD = `${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`
+
 // https://vite.dev/config/
 export default defineConfig({
+  define: {
+    __APP_BUILD__: JSON.stringify(APP_BUILD),
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -15,7 +22,7 @@ export default defineConfig({
         name: 'JMR Cotizador',
         short_name: 'Cotizador',
         description:
-          'Genera cotizaciones profesionales en PDF, Excel y Word desde celular o PC, incluso sin internet.',
+          'Genera cotizaciones profesionales en PDF desde celular o PC, incluso sin internet.',
         theme_color: '#0f172a',
         background_color: '#f8fafc',
         display: 'standalone',

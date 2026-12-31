@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Temporales de validación de exportaciones
+_tmp_*/
+~$*

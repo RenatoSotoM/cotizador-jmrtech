@@ -23,9 +23,24 @@ export function usePwa() {
     updateServiceWorker,
   } = useRegisterSW({
     onRegisteredSW(_swUrl, registration) {
-      if (registration?.active) {
+      if (!registration) return
+      if (registration.active) {
         setSwActive(true)
       }
+      // Busca nuevas versiones al abrir, al volver a la pestaña y cada 30 min,
+      // para que un nuevo despliegue en Vercel reemplace la versión en caché.
+      const checkForUpdate = () => {
+        if (navigator.onLine) {
+          registration.update().catch(() => {
+            // Sin conexión o servidor no disponible: se reintenta más tarde
+          })
+        }
+      }
+      checkForUpdate()
+      window.setInterval(checkForUpdate, 30 * 60 * 1000)
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') checkForUpdate()
+      })
     },
   })
 

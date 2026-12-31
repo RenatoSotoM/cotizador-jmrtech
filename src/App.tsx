@@ -2,9 +2,7 @@ import {
   Building2,
   Download,
   Eye,
-  FileSpreadsheet,
   FileText,
-  FileType2,
   PenLine,
   PlusCircle,
   WifiOff,
@@ -19,9 +17,7 @@ import { A4Preview } from './components/templates/A4Preview'
 import { QuoteA4Sheet } from './components/templates/QuoteA4Sheet'
 import { usePwa } from './hooks/usePwa'
 import type { BusinessConfig, QuoteData } from './types/quote'
-import { exportQuoteToExcel } from './utils/exporters/exportExcel'
 import { exportQuoteToPdf } from './utils/exporters/exportPdf'
-import { exportQuoteToWord } from './utils/exporters/exportWord'
 import { formatFolio } from './utils/formatters'
 import {
   createDefaultQuote,
@@ -39,7 +35,7 @@ export function App() {
   const [mobileTab, setMobileTab] = useState<'form' | 'preview'>('form')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [iosGuideOpen, setIosGuideOpen] = useState(false)
-  const [exporting, setExporting] = useState<'pdf' | 'excel' | 'word' | null>(null)
+  const [exporting, setExporting] = useState(false)
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
 
   const pwa = usePwa()
@@ -73,27 +69,19 @@ export function App() {
     setFeedback({ type: 'ok', text: `Nueva cotización N° ${formatFolio(nextFolioNum)} lista.` })
   }
 
-  const handleExport = async (kind: 'pdf' | 'excel' | 'word') => {
-    setExporting(kind)
+  const handleExportPdf = async () => {
+    setExporting(true)
     setFeedback(null)
     try {
-      if (kind === 'pdf') {
-        await exportQuoteToPdf(EXPORT_SHEET_ID, quote)
-        setFeedback({ type: 'ok', text: `PDF N° ${quote.folio} descargado.` })
-      } else if (kind === 'excel') {
-        exportQuoteToExcel(quote, business)
-        setFeedback({ type: 'ok', text: `Excel N° ${quote.folio} descargado.` })
-      } else {
-        await exportQuoteToWord(quote, business)
-        setFeedback({ type: 'ok', text: `Word N° ${quote.folio} descargado.` })
-      }
+      await exportQuoteToPdf(EXPORT_SHEET_ID, quote)
+      setFeedback({ type: 'ok', text: `PDF N° ${quote.folio} descargado.` })
     } catch (err) {
       setFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Ocurrió un error al exportar.',
+        text: err instanceof Error ? err.message : 'Ocurrió un error al exportar el PDF.',
       })
     } finally {
-      setExporting(null)
+      setExporting(false)
     }
   }
 
@@ -136,7 +124,7 @@ export function App() {
                       Lista para usar sin internet
                     </span>
                   ) : (
-                    <span>PDF · Excel · Word</span>
+                    <span>Cotizaciones en PDF</span>
                   )}
                 </div>
               </div>
@@ -234,35 +222,15 @@ export function App() {
               {/* Export Action Bar */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 sm:px-4 shadow-xs">
                 <span className="text-xs font-semibold text-slate-600">Exportar cotización N° {quote.folio}</span>
-                <div className="grid grid-cols-3 gap-2 w-full sm:w-auto">
-                  <button
-                    type="button"
-                    disabled={exporting !== null}
-                    onClick={() => handleExport('pdf')}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-red-600 px-3.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
-                  >
-                    <FileText className="h-4 w-4" />
-                    <span>{exporting === 'pdf' ? 'Generando...' : 'PDF'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={exporting !== null}
-                    onClick={() => handleExport('excel')}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
-                  >
-                    <FileSpreadsheet className="h-4 w-4" />
-                    <span>{exporting === 'excel' ? 'Generando...' : 'Excel'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={exporting !== null}
-                    onClick={() => handleExport('word')}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
-                  >
-                    <FileType2 className="h-4 w-4" />
-                    <span>{exporting === 'word' ? 'Generando...' : 'Word'}</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={handleExportPdf}
+                  className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-red-600 px-5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60 transition-colors"
+                >
+                  <FileText className="h-4 w-4" />
+                  <span>{exporting ? 'Generando PDF...' : 'Descargar PDF'}</span>
+                </button>
               </div>
 
               {/* Scaled A4 Sheet */}
@@ -276,35 +244,15 @@ export function App() {
         {/* Mobile Sticky Export Bar (when editing on mobile) */}
         {mobileTab === 'form' && (
           <div className="sticky bottom-0 z-20 border-t border-slate-200 bg-white/95 p-2.5 backdrop-blur-xs lg:hidden">
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                disabled={exporting !== null}
-                onClick={() => handleExport('pdf')}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-red-600 text-xs font-semibold text-white"
-              >
-                <FileText className="h-4 w-4" />
-                PDF
-              </button>
-              <button
-                type="button"
-                disabled={exporting !== null}
-                onClick={() => handleExport('excel')}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-xs font-semibold text-white"
-              >
-                <FileSpreadsheet className="h-4 w-4" />
-                Excel
-              </button>
-              <button
-                type="button"
-                disabled={exporting !== null}
-                onClick={() => handleExport('word')}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-blue-600 text-xs font-semibold text-white"
-              >
-                <FileType2 className="h-4 w-4" />
-                Word
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={handleExportPdf}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-red-600 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60 transition-colors"
+            >
+              <FileText className="h-4 w-4" />
+              <span>{exporting ? 'Generando PDF...' : 'Descargar PDF'}</span>
+            </button>
           </div>
         )}
 
@@ -318,6 +266,7 @@ export function App() {
           >
             Hecho por JMR Tech (@jmrtech.cl)
           </a>
+          <span className="ml-2 text-[10px] text-slate-400">v{__APP_BUILD__}</span>
         </footer>
       </div>
 
