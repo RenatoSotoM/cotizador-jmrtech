@@ -23,6 +23,8 @@ import {
   sanitizeFileName,
 } from '../formatters'
 
+const CELL_MARGINS = { top: 100, bottom: 100, left: 140, right: 140 }
+
 function base64ToUint8Array(dataUrl: string): { bytes: Uint8Array; type: 'png' | 'jpg' } | null {
   try {
     const [header, data] = dataUrl.split(',')
@@ -92,7 +94,7 @@ export async function exportQuoteToWord(quote: QuoteData, business: BusinessConf
     headerChildren.push(
       new Paragraph({
         children: [new TextRun({ text: bizDetails, size: 19, color: '475569' })],
-        spacing: { after: 160 },
+        spacing: { after: 140 },
       }),
     )
   }
@@ -111,11 +113,13 @@ export async function exportQuoteToWord(quote: QuoteData, business: BusinessConf
       new TableRow({
         children: [
           new TableCell({
-            width: { size: 65, type: WidthType.PERCENTAGE },
+            width: { size: 62, type: WidthType.PERCENTAGE },
+            margins: { top: 40, bottom: 120, left: 0, right: 100 },
             children: headerChildren,
           }),
           new TableCell({
-            width: { size: 35, type: WidthType.PERCENTAGE },
+            width: { size: 38, type: WidthType.PERCENTAGE },
+            margins: { top: 40, bottom: 120, left: 100, right: 0 },
             children: [
               new Paragraph({
                 alignment: AlignmentType.RIGHT,
@@ -145,33 +149,75 @@ export async function exportQuoteToWord(quote: QuoteData, business: BusinessConf
     ],
   })
 
+  const clientDetails = [
+    quote.client.rut ? `RUT: ${quote.client.rut}` : '',
+    quote.client.contacto ? `Atención: ${quote.client.contacto}` : '',
+    quote.client.telefono ? `Fono: ${quote.client.telefono}` : '',
+    quote.client.correo ? `Correo: ${quote.client.correo}` : '',
+    quote.client.direccion ? `Dirección: ${quote.client.direccion}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
   const clientBlock = new Paragraph({
-    spacing: { before: 220, after: 180 },
+    spacing: { before: 220, after: 120 },
     children: [
       new TextRun({ text: 'CLIENTE: ', bold: true, size: 21, color: accentHex }),
       new TextRun({ text: quote.client.nombre || 'Cliente por definir', bold: true, size: 22 }),
-      new TextRun({
-        text: [
-          quote.client.rut ? `RUT: ${quote.client.rut}` : '',
-          quote.client.contacto ? `Atención: ${quote.client.contacto}` : '',
-          quote.client.telefono ? `Fono: ${quote.client.telefono}` : '',
-          quote.client.correo ? `Correo: ${quote.client.correo}` : '',
-          quote.client.direccion ? `Dirección: ${quote.client.direccion}` : '',
-        ]
-          .filter(Boolean)
-          .join(' · '),
-        size: 19,
-        color: '475569',
-        break: 1,
-      }),
+      ...(clientDetails
+        ? [new TextRun({ text: clientDetails, size: 19, color: '475569', break: 1 })]
+        : []),
     ],
   })
+
+  const templateDetailsParagraphs: Paragraph[] = []
+  if (quote.templateId === 'eventos') {
+    templateDetailsParagraphs.push(
+      new Paragraph({
+        spacing: { after: 160 },
+        children: [
+          new TextRun({ text: 'Fecha del evento: ', bold: true, size: 20, color: accentHex }),
+          new TextRun({
+            text: quote.extras.fechaEvento ? formatDateCL(quote.extras.fechaEvento) : 'Por confirmar',
+            size: 20,
+          }),
+          new TextRun({ text: '   ·   N° Personas: ', bold: true, size: 20, color: accentHex }),
+          new TextRun({ text: quote.extras.numeroPersonas || 'Por confirmar', size: 20 }),
+        ],
+      }),
+    )
+  } else if (quote.templateId === 'industrial') {
+    templateDetailsParagraphs.push(
+      new Paragraph({
+        spacing: { after: 160 },
+        children: [
+          new TextRun({ text: 'OC: ', bold: true, size: 19, color: accentHex }),
+          new TextRun({ text: `${quote.extras.ordenCompra || 'Por emitir'}  ·  `, size: 19 }),
+          new TextRun({ text: 'Plazo: ', bold: true, size: 19, color: accentHex }),
+          new TextRun({ text: `${quote.extras.plazo || 'A convenir'}  ·  `, size: 19 }),
+          new TextRun({ text: 'Pago: ', bold: true, size: 19, color: accentHex }),
+          new TextRun({ text: quote.extras.condicionesPago || 'Contado', size: 19 }),
+        ],
+      }),
+    )
+  } else if (quote.templateId === 'tecnico') {
+    templateDetailsParagraphs.push(
+      new Paragraph({
+        spacing: { after: 160 },
+        children: [
+          new TextRun({ text: 'Garantía: ', bold: true, size: 20, color: accentHex }),
+          new TextRun({ text: quote.extras.garantia || '90 días por mano de obra', size: 20 }),
+        ],
+      }),
+    )
+  }
 
   const itemHeaderRow = new TableRow({
     tableHeader: true,
     children: ['Descripción', 'Cant.', 'Unidad', 'V. Unitario', 'Subtotal'].map(
       (label, idx) =>
         new TableCell({
+          margins: CELL_MARGINS,
           shading: { type: ShadingType.SOLID, color: accentHex },
           children: [
             new Paragraph({
@@ -188,6 +234,7 @@ export async function exportQuoteToWord(quote: QuoteData, business: BusinessConf
       new TableRow({
         children: [
           new TableCell({
+            margins: CELL_MARGINS,
             children: [
               new Paragraph({
                 children: [
@@ -203,6 +250,7 @@ export async function exportQuoteToWord(quote: QuoteData, business: BusinessConf
             ],
           }),
           new TableCell({
+            margins: CELL_MARGINS,
             children: [
               new Paragraph({
                 alignment: AlignmentType.CENTER,
@@ -211,6 +259,7 @@ export async function exportQuoteToWord(quote: QuoteData, business: BusinessConf
             ],
           }),
           new TableCell({
+            margins: CELL_MARGINS,
             children: [
               new Paragraph({
                 alignment: AlignmentType.CENTER,
@@ -219,6 +268,7 @@ export async function exportQuoteToWord(quote: QuoteData, business: BusinessConf
             ],
           }),
           new TableCell({
+            margins: CELL_MARGINS,
             children: [
               new Paragraph({
                 alignment: AlignmentType.RIGHT,
@@ -227,6 +277,7 @@ export async function exportQuoteToWord(quote: QuoteData, business: BusinessConf
             ],
           }),
           new TableCell({
+            margins: CELL_MARGINS,
             children: [
               new Paragraph({
                 alignment: AlignmentType.RIGHT,
@@ -325,7 +376,14 @@ export async function exportQuoteToWord(quote: QuoteData, business: BusinessConf
   const doc = new Document({
     sections: [
       {
-        children: [headerTable, clientBlock, itemsTable, ...totalsParagraphs, ...extraParagraphs],
+        children: [
+          headerTable,
+          clientBlock,
+          ...templateDetailsParagraphs,
+          itemsTable,
+          ...totalsParagraphs,
+          ...extraParagraphs,
+        ],
       },
     ],
   })
