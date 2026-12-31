@@ -16,6 +16,18 @@ export async function exportQuoteToPdf(sourceElementId: string, quote: QuoteData
     backgroundColor: quote.templateId === 'eventos' ? '#faf7f2' : '#ffffff',
     width: 794,
     windowWidth: 794,
+    onclone: (clonedDoc) => {
+      // Remove Tailwind v4 stylesheets that contain oklch() colors unsupported by html2canvas;
+      // QuoteA4Sheet uses self-contained hex inline styles.
+      clonedDoc.querySelectorAll('style, link[rel="stylesheet"]').forEach((node) => node.remove())
+      const resetStyle = clonedDoc.createElement('style')
+      resetStyle.textContent = '*, *::before, *::after { box-sizing: border-box; }'
+      clonedDoc.head.appendChild(resetStyle)
+      clonedDoc.documentElement.style.colorScheme = 'light'
+      clonedDoc.body.style.margin = '0'
+      clonedDoc.body.style.backgroundColor = '#ffffff'
+      clonedDoc.body.style.color = '#0f172a'
+    },
   })
 
   const imgData = canvas.toDataURL('image/jpeg', 0.95)
