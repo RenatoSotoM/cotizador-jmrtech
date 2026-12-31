@@ -1,196 +1,239 @@
 import * as XLSX from 'xlsx'
-import type { BusinessConfig, QuoteData } from '../../types/quote'
+import type { BusinessConfig, QuoteData, QuoteItem } from '../../types/quote'
 import { TEMPLATES_META } from '../../types/quote'
 import {
   calculateItemTotal,
   calculateTotals,
-  formatCLP,
   formatDateCL,
   sanitizeFileName,
 } from '../formatters'
 
+function setFormulaCell(
+  ws: XLSX.WorkSheet,
+  r: number,
+  c: number,
+  formula: string,
+  fallbackValue: number,
+  numFmt?: string,
+) {
+  const addr = XLSX.utils.encode_cell({ r, c })
+  ws[addr] = { t: 'n', f: formula, v: fallbackValue, ...(numFmt ? { z: numFmt } : {}) }
+}
+
 export function exportQuoteToExcel(quote: QuoteData, business: BusinessConfig): void {
   const totals = calculateTotals(quote.items, quote.incluirIva)
   const templateName = TEMPLATES_META.find((t) => t.id === quote.templateId)?.nombre ?? 'Estándar'
-  const isTecnico = quote.templateId === 'tecnico'
   const merges: XLSX.Range[] = []
+  const rows: (string | number)[][] = []
 
-  const rows: (string | number)[][] = [
-    [business.nombre || 'Tu Negocio / Empresa', '', '', '', `COTIZACIÓN N° ${quote.folio}`],
-    [
-      [business.rut ? `RUT: ${business.rut}` : '', business.giro].filter(Boolean).join(' · '),
-      '',
-      '',
-      '',
-      `Fecha: ${formatDateCL(quote.fecha)}`,
-    ],
-    [
-      [business.telefono, business.correo, business.direccion].filter(Boolean).join(' · '),
-      '',
-      '',
-      '',
-      `Validez: ${quote.validez || '15 días'}`,
-    ],
-    ['', '', '', '', `Plantilla: ${templateName}`],
-    [],
-    ['DATOS DEL CLIENTE'],
-    ['Nombre / Razón Social:', '', quote.client.nombre || '—', '', 'RUT:', quote.client.rut || '—'],
-    ['Contacto:', '', quote.client.contacto || '—', '', 'Teléfono:', quote.client.telefono || '—'],
-    ['Correo:', '', quote.client.correo || '—', '', 'Dirección:', quote.client.direccion || '—'],
-    [],
-  ]
+  const addMergedRow = (
+    leftText: string,
+    rightText = '',
+    splitAt = 3, // A:D left (0..3), E:F right (4..5)
+  ) => {
+    const r = rows.length
+    const row = ['', '', '', '', '', '']
+    row[0] = leftText
+    if (rightText) row[splitAt + 1] = rightText
+    rows.push(row)
+    merges.push({ s: { r, c: 0 }, e: { r, c: splitAt } })
+    merges.push({ s: { r, c: splitAt + 1 }, e: { r, c: 5 } })
+    return r
+  }
 
-  // Merge header business info (A1:D1, A2:D2, A3:D3) & client labels (A7:B7, A8:B8, A9:B9)
-  merges.push(
-    { s: { r: 0, c: 0 }, e: { r: 0, c: 3 } },
-    { s: { r: 1, c: 0 }, e: { r: 1, c: 3 } },
-    { s: { r: 2, c: 0 }, e: { r: 2, c: 3 } },
-    { s: { r: 5, c: 0 }, e: { r: 5, c: 3 } },
-    { s: { r: 6, c: 0 }, e: { r: 6, c: 1 } },
-    { s: { r: 6, c: 2 }, e: { r: 6, c: 3 } },
-    { s: { r: 7, c: 0 }, e: { r: 7, c: 1 } },
-    { s: { r: 7, c: 2 }, e: { r: 7, c: 3 } },
-    { s: { r: 8, c: 0 }, e: { r: 8, c: 1 } },
-    { s: { r: 8, c: 2 }, e: { r: 8, c: 3 } },
+  const addPairRow = (label1: string, val1: string, label2: string, val2: string) => {
+    const r = rows.length
+    rows.push([label1, '', val1, label2, val2, ''])
+    merges.push({ s: { r, c: 0 }, e: { r, c: 1 } })
+    merges.push({ s: { r, c: 4 }, e: { r, c: 5 } })
+    return r
+  }
+
+  // 1. Header adapted to business + quote folio
+  addMergedRow(business.nombre || 'Tu Negocio / Empresa', `COTIZACIÓN N° ${quote.folio}`)
+  addMergedRow(
+    [business.rut ? `RUT: ${business.rut}` : '', business.giro].filter(Boolean).join(' · ') || '—',
+    `Fecha emisión: ${formatDateCL(quote.fecha)}`,
   )
+  addMergedRow(
+    [business.telefono, business.correo, business.direccion].filter(Boolean).join(' · ') || '—',
+    `Validez: ${quote.validez || '15 días'} · ${templateName}`,
+  )
+  rows.push([])
 
+  // 2. Client section
+  addMergedRow('DATOS DEL CLIENTE', '', 5)
+  addPairRow('Cliente / Razón Social:', quote.client.nombre || '—', 'RUT:', quote.client.rut || '—')
+  addPairRow('Contacto / Atención:', quote.client.contacto || '—', 'Teléfono:', quote.client.telefono || '—')
+  addPairRow('Correo electrónico:', quote.client.correo || '—', 'Dirección:', quote.client.direccion || '—')
+  rows.push([])
+
+  // 3. Template-specific metadata section
   if (quote.templateId === 'industrial') {
-    const startR = rows.length
-    rows.push(
-      ['CONDICIONES TÉCNICAS / OBRA'],
-      ['N° Orden de Compra:', '', quote.extras.ordenCompra || 'Por emitir', '', 'Plazo:', quote.extras.plazo || '—'],
-      ['Condiciones de pago:', '', quote.extras.condicionesPago || '—', '', 'Lugar / Faena:', quote.extras.lugar || '—'],
-      [],
+    addMergedRow('CONDICIONES TÉCNICAS / OBRA', '', 5)
+    addPairRow(
+      'N° Orden de Compra:',
+      quote.extras.ordenCompra || 'Por emitir',
+      'Plazo entrega:',
+      quote.extras.plazo || 'A convenir',
     )
-    merges.push(
-      { s: { r: startR, c: 0 }, e: { r: startR, c: 3 } },
-      { s: { r: startR + 1, c: 0 }, e: { r: startR + 1, c: 1 } },
-      { s: { r: startR + 1, c: 2 }, e: { r: startR + 1, c: 3 } },
-      { s: { r: startR + 2, c: 0 }, e: { r: startR + 2, c: 1 } },
-      { s: { r: startR + 2, c: 2 }, e: { r: startR + 2, c: 3 } },
+    addPairRow(
+      'Condiciones de pago:',
+      quote.extras.condicionesPago || 'Contado',
+      'Lugar / Faena:',
+      quote.extras.lugar || quote.client.direccion || 'Por definir',
     )
+    rows.push([])
   } else if (quote.templateId === 'eventos') {
-    const startR = rows.length
-    rows.push(
-      ['DETALLES DEL EVENTO'],
-      [
-        'Fecha evento:',
-        '',
-        quote.extras.fechaEvento ? formatDateCL(quote.extras.fechaEvento) : 'Por confirmar',
-        '',
-        'N° Personas:',
-        quote.extras.numeroPersonas || 'Por confirmar',
-      ],
-      [],
+    addMergedRow('DETALLES DEL EVENTO / PACK', '', 5)
+    addPairRow(
+      'Fecha del evento:',
+      quote.extras.fechaEvento ? formatDateCL(quote.extras.fechaEvento) : 'Por confirmar',
+      'N° Personas:',
+      quote.extras.numeroPersonas || 'Por confirmar',
     )
-    merges.push(
-      { s: { r: startR, c: 0 }, e: { r: startR, c: 3 } },
-      { s: { r: startR + 1, c: 0 }, e: { r: startR + 1, c: 1 } },
-      { s: { r: startR + 1, c: 2 }, e: { r: startR + 1, c: 3 } },
-    )
+    rows.push([])
   } else if (quote.templateId === 'tecnico') {
-    const startR = rows.length
-    rows.push(['Garantía:', '', quote.extras.garantia || '90 días por mano de obra'], [])
-    merges.push(
-      { s: { r: startR, c: 0 }, e: { r: startR, c: 1 } },
-      { s: { r: startR, c: 2 }, e: { r: startR, c: 4 } },
+    addMergedRow('SERVICIO TÉCNICO Y GARANTÍA', '', 5)
+    addPairRow(
+      'Garantía:',
+      quote.extras.garantia || '90 días por mano de obra',
+      'Obs. Técnicas:',
+      quote.extras.observacionesTecnicas || '—',
     )
+    rows.push([])
   }
 
-  // Table header
-  if (isTecnico) {
-    rows.push(['#', 'Categoría', 'Descripción', 'Cantidad', 'Unidad', 'Valor Unitario (CLP)', 'Subtotal (CLP)'])
-  } else {
-    rows.push(['#', 'Descripción', 'Cantidad', 'Unidad', 'Valor Unitario (CLP)', 'Subtotal (CLP)'])
-  }
-
-  const itemsStartRow = rows.length
-  quote.items.forEach((item, idx) => {
-    const subtotal = calculateItemTotal(item)
-    if (isTecnico) {
-      rows.push([
-        idx + 1,
-        item.categoria === 'repuestos' ? 'Repuestos / Materiales' : 'Mano de Obra',
-        item.descripcion || 'Sin descripción',
-        item.cantidad,
-        item.unidad || 'un',
-        item.valorUnitario,
-        subtotal,
-      ])
-    } else {
-      rows.push([
-        idx + 1,
-        item.descripcion || 'Sin descripción',
-        item.cantidad,
-        item.unidad || 'un',
-        item.valorUnitario,
-        subtotal,
-      ])
+  // 4. Items table (separated by category for Tecnico, unified for others)
+  const itemRowIndices: number[] = []
+  const pushItemsTable = (sectionTitle: string | null, items: QuoteItem[]) => {
+    if (sectionTitle) {
+      addMergedRow(sectionTitle, '', 5)
     }
-  })
-  const itemsEndRow = rows.length
+    rows.push(['#', 'Descripción', 'Cantidad', 'Unidad', 'Valor Unitario', 'Subtotal'])
+    if (items.length === 0) {
+      const r = rows.length
+      rows.push(['—', 'Sin ítems en esta sección', 0, 'un', 0, 0])
+      itemRowIndices.push(r)
+      return
+    }
+    items.forEach((item, idx) => {
+      const r = rows.length
+      const sub = calculateItemTotal(item)
+      rows.push([
+        idx + 1,
+        item.descripcion || 'Sin descripción',
+        item.cantidad,
+        item.unidad || 'un',
+        item.valorUnitario,
+        sub,
+      ])
+      itemRowIndices.push(r)
+    })
+  }
+
+  if (quote.templateId === 'tecnico') {
+    const labor = quote.items.filter((i) => i.categoria !== 'repuestos')
+    const parts = quote.items.filter((i) => i.categoria === 'repuestos')
+    pushItemsTable('1. MANO DE OBRA / SERVICIO TÉCNICO', labor)
+    rows.push([])
+    pushItemsTable('2. REPUESTOS / MATERIALES', parts)
+  } else {
+    pushItemsTable(null, quote.items)
+  }
 
   rows.push([])
 
-  const emptyCols = isTecnico ? ['', '', '', '', ''] : ['', '', '', '']
-  const totalsStartRow = rows.length
-  rows.push([...emptyCols, 'Subtotal Neto (CLP)', totals.neto])
+  // 5. Totals with live Excel formulas
+  const netoRow = rows.length
+  rows.push(['', '', '', '', 'Subtotal Neto', totals.neto])
+
+  let ivaRow = -1
   if (quote.incluirIva) {
-    rows.push([...emptyCols, 'IVA 19% (CLP)', totals.iva])
+    ivaRow = rows.length
+    rows.push(['', '', '', '', 'IVA (19%)', totals.iva])
   }
-  rows.push([...emptyCols, 'TOTAL (CLP)', totals.total])
 
+  const totalRow = rows.length
+  rows.push(['', '', '', '', 'TOTAL', totals.total])
+
+  let abonoRow = -1
+  let saldoRow = -1
+  const abonoPct = Math.min(100, Math.max(0, quote.extras.porcentajeAbono || 50))
   if (quote.templateId === 'eventos') {
-    const pct = Math.min(100, Math.max(0, quote.extras.porcentajeAbono || 50))
-    const abono = Math.round((totals.total * pct) / 100)
-    rows.push([...emptyCols, `Abono reserva (${pct}%)`, abono])
-    rows.push([...emptyCols, `Saldo (${100 - pct}%)`, totals.total - abono])
+    const abono = Math.round((totals.total * abonoPct) / 100)
+    abonoRow = rows.length
+    rows.push(['', '', '', '', `Abono reserva (${abonoPct}%)`, abono])
+    saldoRow = rows.length
+    rows.push(['', '', '', '', `Saldo (${100 - abonoPct}%)`, totals.total - abono])
   }
-  const totalsEndRow = rows.length
 
+  // 6. Footer notes & Bank details
   rows.push([])
   if (quote.observaciones.trim()) {
-    const r = rows.length
-    rows.push(['Observaciones:', '', quote.observaciones])
-    merges.push({ s: { r, c: 0 }, e: { r, c: 1 } }, { s: { r, c: 2 }, e: { r, c: 5 } })
-  }
-  if (quote.templateId === 'tecnico' && quote.extras.observacionesTecnicas.trim()) {
-    const r = rows.length
-    rows.push(['Obs. técnicas:', '', quote.extras.observacionesTecnicas])
-    merges.push({ s: { r, c: 0 }, e: { r, c: 1 } }, { s: { r, c: 2 }, e: { r, c: 5 } })
+    addPairRow('Observaciones:', quote.observaciones, '', '')
+    merges.pop() // remove second pair merge so value spans C:F
+    merges.push({ s: { r: rows.length - 1, c: 2 }, e: { r: rows.length - 1, c: 5 } })
   }
   if (business.banco || business.numeroCuenta) {
-    const r = rows.length
-    rows.push([
-      'Datos bancarios:',
-      '',
-      `${business.banco} · ${business.tipoCuenta} · N° ${business.numeroCuenta} (${formatCLP(totals.total)})`,
-    ])
-    merges.push({ s: { r, c: 0 }, e: { r, c: 1 } }, { s: { r, c: 2 }, e: { r, c: 5 } })
+    const bankText = [
+      business.banco,
+      business.tipoCuenta,
+      business.numeroCuenta ? `N° ${business.numeroCuenta}` : '',
+      business.rut ? `RUT ${business.rut}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    rows.push(['Datos bancarios:', '', bankText, '', '', ''])
+    const r = rows.length - 1
+    merges.push({ s: { r, c: 0 }, e: { r, c: 1 } })
+    merges.push({ s: { r, c: 2 }, e: { r, c: 5 } })
   }
 
   const ws = XLSX.utils.aoa_to_sheet(rows)
   ws['!merges'] = merges
-  ws['!cols'] = isTecnico
-    ? [{ wch: 6 }, { wch: 22 }, { wch: 36 }, { wch: 11 }, { wch: 12 }, { wch: 22 }, { wch: 20 }]
-    : [{ wch: 6 }, { wch: 38 }, { wch: 12 }, { wch: 12 }, { wch: 22 }, { wch: 20 }]
+  ws['!cols'] = [
+    { wch: 6 },  // A: #
+    { wch: 42 }, // B: Descripción
+    { wch: 16 }, // C: Cantidad / Valor cliente
+    { wch: 14 }, // D: Unidad / Etiqueta 2
+    { wch: 20 }, // E: Valor Unitario / Valor 2
+    { wch: 20 }, // F: Subtotal
+  ]
 
-  // Format CLP currency cells
-  const priceCol = isTecnico ? 5 : 4
-  const subtotalCol = isTecnico ? 6 : 5
-  for (let r = itemsStartRow; r < itemsEndRow; r++) {
-    for (const c of [priceCol, subtotalCol]) {
-      const addr = XLSX.utils.encode_cell({ r, c })
-      if (ws[addr] && typeof ws[addr].v === 'number') {
-        ws[addr].z = '$ #,##0'
-      }
-    }
+  // Apply currency formatting & dynamic Excel formulas
+  const clpFmt = '$ #,##0'
+  itemRowIndices.forEach((r) => {
+    const unitAddr = XLSX.utils.encode_cell({ r, c: 4 })
+    if (ws[unitAddr]) ws[unitAddr].z = clpFmt
+    const qtyRef = XLSX.utils.encode_cell({ r, c: 2 })
+    const unitRef = XLSX.utils.encode_cell({ r, c: 4 })
+    const subVal = typeof ws[XLSX.utils.encode_cell({ r, c: 5 })]?.v === 'number'
+      ? (ws[XLSX.utils.encode_cell({ r, c: 5 })].v as number)
+      : 0
+    setFormulaCell(ws, r, 5, `ROUND(${qtyRef}*${unitRef},0)`, subVal, clpFmt)
+  })
+
+  if (itemRowIndices.length > 0) {
+    const sumRefs = itemRowIndices.map((r) => XLSX.utils.encode_cell({ r, c: 5 })).join('+')
+    setFormulaCell(ws, netoRow, 5, sumRefs, totals.neto, clpFmt)
   }
-  for (let r = totalsStartRow; r < totalsEndRow; r++) {
-    const addr = XLSX.utils.encode_cell({ r, c: subtotalCol })
-    if (ws[addr] && typeof ws[addr].v === 'number') {
-      ws[addr].z = '$ #,##0'
-    }
+
+  const netoRef = XLSX.utils.encode_cell({ r: netoRow, c: 5 })
+  if (ivaRow >= 0) {
+    setFormulaCell(ws, ivaRow, 5, `ROUND(${netoRef}*0.19,0)`, totals.iva, clpFmt)
+    const ivaRef = XLSX.utils.encode_cell({ r: ivaRow, c: 5 })
+    setFormulaCell(ws, totalRow, 5, `${netoRef}+${ivaRef}`, totals.total, clpFmt)
+  } else {
+    setFormulaCell(ws, totalRow, 5, netoRef, totals.total, clpFmt)
+  }
+
+  if (abonoRow >= 0 && saldoRow >= 0) {
+    const totalRef = XLSX.utils.encode_cell({ r: totalRow, c: 5 })
+    const abonoRef = XLSX.utils.encode_cell({ r: abonoRow, c: 5 })
+    const abono = Math.round((totals.total * abonoPct) / 100)
+    setFormulaCell(ws, abonoRow, 5, `ROUND(${totalRef}*${abonoPct / 100},0)`, abono, clpFmt)
+    setFormulaCell(ws, saldoRow, 5, `${totalRef}-${abonoRef}`, totals.total - abono, clpFmt)
   }
 
   const wb = XLSX.utils.book_new()
